@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HD Map Sign Verifier | GIS Analyst Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            gis: {
+              bg: '#0b0f17',
+              panel: '#131926',
+              card: '#1a2234',
+              border: '#28334a',
+              accent: '#3b82f6',
+              accentHover: '#2563eb'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar for dark GIS workspace */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0f17;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #28334a;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4b6b;
+    }
+    .checkerboard-bg {
+      background-image: linear-gradient(45deg, #111622 25%, transparent 25%),
+        linear-gradient(-45deg, #111622 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #111622 75%),
+        linear-gradient(-45deg, transparent 75%, #111622 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    }
+  </style>
+</head>
+<body class="bg-gis-bg text-slate-100 font-sans min-h-screen flex flex-col selection:bg-blue-500/30 selection:text-blue-200">
+
+  <!-- Top Navigation Header -->
+  <header class="bg-gis-panel border-b border-gis-border px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shadow-inner">
+        <i class="fa-solid fa-road-barrier text-lg"></i>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-base sm:text-lg tracking-tight text-white">HD Map Sign Verifier</h1>
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            16-Sign Scope
+          </span>
+        </div>
+        <p class="text-xs text-slate-400 hidden sm:block">QGIS / Vumap / HERE True Dashcam & Street View QA Assistant</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="toggleCheatsheetBtn" class="px-3 py-1.5 rounded-lg bg-gis-card hover:bg-slate-700/70 border border-gis-border text-xs font-medium text-slate-200 flex items-center gap-2 transition">
+        <i class="fa-solid fa-book-open text-blue-400"></i>
+        <span>SOP Rules & Cheat Sheet</span>
+      </button>
+      <button id="exportCsvBtn" class="px-3 py-1.5 rounded-lg bg-gis-card hover:bg-slate-700/70 border border-gis-border text-xs font-medium text-slate-200 flex items-center gap-2 transition">
+        <i class="fa-solid fa-file-csv text-emerald-400"></i>
+        <span>Export Log (<span id="logCountBadge">0</span>)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Notification Banner (No alert() used) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Collapsible SOP Cheat Sheet Drawer -->
+  <section id="cheatsheetDrawer" class="hidden bg-gis-panel border-b border-gis-border px-4 py-4 shadow-xl">
+    <div class="max-w-7xl mx-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+          <i class="fa-solid fa-scale-balanced text-blue-400"></i>
+          Standardized HD Map QA Decision Matrix
+        </h2>
+        <button id="closeCheatsheetBtn" class="text-slate-400 hover:text-white text-xs px-2 py-1 rounded bg-gis-card border border-gis-border">
+          Close <i class="fa-solid fa-xmark ml-1"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+          <div class="font-semibold text-amber-400 mb-1 flex items-center gap-1.5">
+            <i class="fa-solid fa-ban"></i> Out-of-Scope Signs (`Other`)
+          </div>
+          <p class="text-slate-300 leading-relaxed mb-2">
+            Parking (`P`), Pedestrian Crossing, Directional/Destination boards, Service/Rest Area, Priority Road (yellow diamond), Route Markers (`E6`, `7`), Animal Warning, No Stopping, Administrative Borders, Standalone Roundabout.
+          </p>
+          <code class="block bg-gis-bg p-1.5 rounded text-[11px] text-amber-300 border border-gis-border/70">
+            Sign not present within specific 16 signs therefore added value an not present
+          </code>
+        </div>
+
+        <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+          <div class="font-semibold text-emerald-400 mb-1 flex items-center gap-1.5">
+            <i class="fa-solid fa-layer-group"></i> Merge Signs Precedence
+          </div>
+          <p class="text-slate-300 leading-relaxed mb-2">
+            If multiple signs share the <b>same pole</b> and face the <b>same direction</b>, and at least one sign belongs to the 16 target categories, the assembly inherits the in-scope sign (e.g., <b>YIELD + Roundabout → YIELD</b>; <b>NOENTRY + No Pedestrians → NOENTRY</b>).
+          </p>
+          <code class="block bg-gis-bg p-1.5 rounded text-[11px] text-emerald-300 border border-gis-border/70">
+            Sign_YN: True | user_comment: True
+          </code>
+        </div>
+
+        <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+          <div class="font-semibold text-rose-400 mb-1 flex items-center gap-1.5">
+            <i class="fa-solid fa-triangle-exclamation"></i> Map Attribute & Geometry Errors
+          </div>
+          <ul class="text-slate-300 space-y-1">
+            <li>• <b>Shape mismatch</b> (e.g. `YIELD` with `step` shape): <code class="text-rose-300">Incorrect Sign Shape</code></li>
+            <li>• <b>Wrong category</b> coded in map: <code class="text-rose-300">Incorrect Sign Type</code></li>
+            <li>• <b>No physical board</b> / temp work sign coded: <code class="text-rose-300">False Positive Sign in Map</code></li>
+            <li>• <b>Sign removed</b> since older imagery: <code class="text-rose-300">Not Present</code></li>
+          </ul>
+        </div>
+
+        <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+          <div class="font-semibold text-sky-400 mb-1 flex items-center gap-1.5">
+            <i class="fa-solid fa-eye-slash"></i> Imagery & Temporary Boards
+          </div>
+          <ul class="text-slate-300 space-y-1.5">
+            <li>• <b>No dashcam/Street View/Mapillary:</b> <code class="text-sky-300">No Source of Reality available</code></li>
+            <li>• <b>Blurry / blocked / glare / outdated:</b> <code class="text-sky-300">Unreliable Source of Reality</code></li>
+            <li>• <b>Temporary roadwork board:</b> Log as <code class="text-amber-300">Other</code> (or <code class="text-rose-300">False Positive Sign in Map</code> if coded as permanent).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace Grid -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left Column: Image Upload & Interactive Zoom/Pan Inspector (7 cols) -->
+    <div class="lg:col-span-7 flex flex-col gap-4">
+      <div class="bg-gis-panel border border-gis-border rounded-xl overflow-hidden flex flex-col shadow-lg">
+        <!-- Inspector Toolbar -->
+        <div class="px-4 py-2.5 bg-gis-card/70 border-b border-gis-border flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <i class="fa-solid fa-camera-retro text-blue-400 mr-1.5"></i>Source of Reality Viewer
+            </span>
+            <span id="imageSourceTag" class="hidden text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+              Ready
+            </span>
+          </div>
+
+          <!-- Zoom / Pan / Upload Controls -->
+          <div class="flex items-center gap-1.5">
+            <button id="zoomOutBtn" title="Zoom Out" class="p-1.5 rounded bg-gis-bg hover:bg-slate-800 border border-gis-border text-slate-300 text-xs transition" disabled>
+              <i class="fa-solid fa-magnifying-glass-minus"></i>
+            </button>
+            <span id="zoomLevelLabel" class="text-xs font-mono text-slate-400 w-12 text-center">100%</span>
+            <button id="zoomInBtn" title="Zoom In" class="p-1.5 rounded bg-gis-bg hover:bg-slate-800 border border-gis-border text-slate-300 text-xs transition" disabled>
+              <i class="fa-solid fa-magnifying-glass-plus"></i>
+            </button>
+            <button id="resetZoomBtn" title="Reset View" class="px-2 py-1.5 rounded bg-gis-bg hover:bg-slate-800 border border-gis-border text-slate-300 text-xs transition" disabled>
+              Reset
+            </button>
+            <button id="openCameraBtn" title="Capture via Live Camera" class="ml-1 px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5 transition shadow-sm">
+              <i class="fa-solid fa-camera"></i>
+              <span>Camera</span>
+            </button>
+            <label for="nativeCameraInput" title="Direct Phone Camera Capture" class="cursor-pointer px-2.5 py-1.5 rounded bg-gis-bg hover:bg-slate-800 border border-gis-border text-slate-200 text-xs font-medium flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-mobile-screen-button text-emerald-400"></i>
+              <span class="hidden sm:inline">Phone Cam</span>
+            </label>
+            <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" class="hidden" />
+            <label for="fileInput" class="cursor-pointer px-2.5 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition shadow-sm">
+              <i class="fa-solid fa-upload"></i>
+              <span>Browse</span>
+            </label>
+            <input type="file" id="fileInput" accept="image/*" class="hidden" />
+          </div>
+        </div>
+
+        <!-- Viewport Canvas / Dropzone -->
+        <div id="dropZone" class="relative w-full h-[360px] sm:h-[440px] checkerboard-bg overflow-hidden flex items-center justify-center select-none group">
+          
+          <!-- Empty State Prompt -->
+          <div id="emptyUploadState" class="text-center p-6 max-w-md">
+            <div class="w-16 h-16 rounded-2xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center mx-auto mb-4 text-blue-400 group-hover:scale-105 transition-transform pointer-events-none">
+              <i class="fa-solid fa-camera-retro text-2xl"></i>
+            </div>
+            <h3 class="text-base font-semibold text-white mb-1">Snap via Camera, Paste (Ctrl+V), or Drop Image</h3>
+            <p class="text-xs text-slate-400 leading-relaxed mb-4">
+              Capture your monitor showing HERE True dashcam or Street View with your webcam/phone, or press <kbd class="px-1.5 py-0.5 bg-gis-card border border-gis-border rounded text-slate-200 font-mono">Ctrl + V</kbd> anywhere.
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-2 mb-4">
+              <button id="emptyOpenCameraBtn" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 transition shadow-md cursor-pointer">
+                <i class="fa-solid fa-camera"></i>
+                <span>Capture via Camera</span>
+              </button>
+              <label for="nativeCameraInput" class="cursor-pointer px-3.5 py-2 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border text-slate-200 text-xs font-semibold flex items-center gap-2 transition">
+                <i class="fa-solid fa-mobile-screen-button text-emerald-400"></i>
+                <span>Phone Camera Direct</span>
+              </label>
+            </div>
+            <div class="inline-flex items-center gap-2 text-[11px] text-slate-400 bg-gis-panel/90 px-3 py-1.5 rounded-full border border-gis-border pointer-events-none">
+              <i class="fa-solid fa-lightbulb text-amber-400"></i>
+              <span>Scroll wheel to zoom • Click & drag to pan</span>
+            </div>
+          </div>
+
+          <!-- Live Camera Viewfinder Overlay -->
+          <div id="cameraModal" class="hidden absolute inset-0 bg-slate-950 z-30 flex flex-col justify-between">
+            <!-- Camera Top Controls -->
+            <div class="px-3 py-2 bg-slate-900/90 border-b border-gis-border flex items-center justify-between gap-2 z-10">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0"></span>
+                <select id="cameraDeviceSelect" class="bg-gis-card border border-gis-border rounded px-2 py-1 text-xs text-slate-200 max-w-[220px] sm:max-w-xs truncate focus:outline-none focus:border-emerald-500">
+                  <option value="">Default Camera</option>
+                </select>
+              </div>
+              <button id="closeCameraBtn" class="px-2.5 py-1 rounded bg-gis-card hover:bg-rose-950/80 border border-gis-border hover:border-rose-500/50 text-slate-300 hover:text-rose-200 text-xs font-medium transition shrink-0">
+                <i class="fa-solid fa-xmark mr-1"></i>Cancel
+              </button>
+            </div>
+
+            <!-- Live Video Stream + Framing Reticle -->
+            <div class="relative flex-1 bg-black overflow-hidden flex items-center justify-center">
+              <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-contain"></video>
+              
+              <!-- Alignment Crosshair & Target Box Guide -->
+              <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div class="w-56 h-44 sm:w-72 sm:h-56 border-2 border-dashed border-emerald-400/70 rounded-xl relative flex items-center justify-center shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]">
+                  <div class="w-4 h-0.5 bg-emerald-400/80"></div>
+                  <div class="h-4 w-0.5 bg-emerald-400/80 absolute"></div>
+                  <span class="absolute -bottom-6 text-[10px] font-mono bg-slate-950/85 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 whitespace-nowrap">
+                    Align sign assembly inside frame
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Camera Bottom Shutter Bar -->
+            <div class="px-4 py-2.5 bg-slate-900/95 border-t border-gis-border flex items-center justify-between gap-2 z-10">
+              <span class="text-[11px] text-slate-400 hidden sm:inline">
+                Press <kbd class="px-1.5 py-0.5 bg-gis-card border border-gis-border rounded text-slate-200 font-mono">Space</kbd> to capture
+              </span>
+              <button id="snapPhotoBtn" class="w-full sm:w-auto mx-auto sm:mx-0 px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition shadow-lg cursor-pointer">
+                <i class="fa-solid fa-camera"></i>
+                <span>Snap & Analyze</span>
+              </button>
+            </div>
+            <canvas id="cameraCaptureCanvas" class="hidden"></canvas>
+          </div>
+
+          <!-- Interactive Image Preview -->
+          <img id="previewImg" alt="Traffic Sign Inspection Preview" class="hidden max-w-none origin-center cursor-grab active:cursor-grabbing transition-transform duration-75" draggable="false" />
+
+          <!-- Drag Overlay -->
+          <div id="dragOverlay" class="hidden absolute inset-0 bg-blue-600/20 backdrop-blur-xs border-2 border-dashed border-blue-400 flex items-center justify-center z-20">
+            <div class="bg-gis-panel px-5 py-3 rounded-xl border border-blue-400/50 text-sm font-semibold text-white shadow-xl">
+              <i class="fa-solid fa-cloud-arrow-up text-blue-400 mr-2"></i>Drop dashcam screenshot to inspect
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Action Bar -->
+        <div class="px-4 py-3 bg-gis-card/50 border-t border-gis-border flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2 text-xs text-slate-400">
+            <i class="fa-solid fa-wand-magic-sparkles text-blue-400"></i>
+            <span>AI inspects pole assemblies, merges signs, & checks 16-sign scope</span>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <button id="clearImgBtn" class="hidden px-3 py-2 rounded-lg bg-gis-bg hover:bg-slate-800 border border-gis-border text-xs font-medium text-slate-300 transition">
+              Clear
+            </button>
+            <button id="analyzeBtn" disabled class="w-full sm:w-auto px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:border-slate-700 border border-blue-500/50 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition shadow-md cursor-pointer disabled:cursor-not-allowed">
+              <i class="fa-solid fa-microchip"></i>
+              <span id="analyzeBtnText">Analyze Sign Image</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Edge-Case Scenario Presets (When no image is needed or for fast override) -->
+      <div class="bg-gis-panel border border-gis-border rounded-xl p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-bolt text-amber-400"></i>Instant Scenario Quick-Fill (No Image Required)
+          </h2>
+          <span class="text-[11px] text-slate-400">Click to populate exact QGIS values</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <button data-preset="out_of_scope" class="preset-btn text-left p-2.5 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border transition group">
+            <div class="text-xs font-semibold text-amber-300 group-hover:text-amber-200">Out-of-Scope Sign</div>
+            <div class="text-[11px] text-slate-400 truncate">Parking, Peds, Guide, Priority</div>
+          </button>
+          <button data-preset="no_source" class="preset-btn text-left p-2.5 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border transition group">
+            <div class="text-xs font-semibold text-sky-300 group-hover:text-sky-200">No Source of Reality</div>
+            <div class="text-[11px] text-slate-400 truncate">No dashcam / Street View</div>
+          </button>
+          <button data-preset="unreliable_source" class="preset-btn text-left p-2.5 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border transition group">
+            <div class="text-xs font-semibold text-sky-300 group-hover:text-sky-200">Unreliable Source</div>
+            <div class="text-[11px] text-slate-400 truncate">Blurry, blocked, glare, old</div>
+          </button>
+          <button data-preset="false_positive" class="preset-btn text-left p-2.5 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border transition group">
+            <div class="text-xs font-semibold text-rose-300 group-hover:text-rose-200">False Positive in Map</div>
+            <div class="text-[11px] text-slate-400 truncate">No board / temp roadwork</div>
+          </button>
+          <button data-preset="incorrect_shape" class="preset-btn text-left p-2.5 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border transition group">
+            <div class="text-xs font-semibold text-rose-300 group-hover:text-rose-200">Incorrect Sign Shape</div>
+            <div class="text-[11px] text-slate-400 truncate">e.g., YIELD with step shape</div>
+          </button>
+          <button data-preset="incorrect_type" class="preset-btn text-left p-2.5 rounded-lg bg-gis-card hover:bg-slate-800 border border-gis-border transition group">
+            <div class="text-xs font-semibold text-rose-300 group-hover:text-rose-200">Incorrect Sign Type</div>
+            <div class="text-[11px] text-slate-400 truncate">Wrong category coded in map</div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Classification Output & Interactive Attribute Context Controls (5 cols) -->
+    <div class="lg:col-span-5 flex flex-col gap-4">
+
+      <!-- Primary Output Card -->
+      <div class="bg-gis-panel border border-gis-border rounded-xl p-4 shadow-lg flex flex-col gap-4">
+        <div class="flex items-center justify-between border-b border-gis-border pb-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-clipboard-check text-emerald-400"></i>QGIS Attribute Output
+          </h2>
+          <span id="analysisStatusBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+            Awaiting Input
+          </span>
+        </div>
+
+        <!-- Detected Sign Summary Box -->
+        <div id="aiDetectionBox" class="bg-gis-card border border-gis-border rounded-lg p-3">
+          <div class="flex items-start justify-between gap-2 mb-1.5">
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-slate-400">Detected Pole / Sign Assembly</span>
+            <span id="scopeStatusPill" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+              —
+            </span>
+          </div>
+          <div id="detectedSignTitle" class="text-sm font-bold text-white mb-1">
+            Upload or paste an image to classify
+          </div>
+          <p id="detectedSignReasoning" class="text-xs text-slate-400 leading-relaxed">
+            The analyzer checks all boards on the pole, applies Merge Signs precedence rules, and formats the exact <code class="text-slate-300">Sign_YN</code> and <code class="text-slate-300">user_comment</code> fields.
+          </p>
+        </div>
+
+        <!-- Interactive Map Point Context Override -->
+        <div>
+          <label for="mapContextSelect" class="block text-xs font-semibold text-slate-300 mb-1.5">
+            Map Point / Reality Context Adjustment
+          </label>
+          <select id="mapContextSelect" class="w-full bg-gis-card border border-gis-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 transition">
+            <option value="auto">Auto (Use AI Detection Result)</option>
+            <option value="matches_in_scope">In-Scope Sign — Matches Map Point & Direction (True)</option>
+            <option value="out_of_scope">Out-of-Scope Sign — Not in 16 Target Categories (Other)</option>
+            <option value="incorrect_shape">Attribute Mismatch — Incorrect Sign Shape (e.g., step vs triangle)</option>
+            <option value="incorrect_type">Attribute Mismatch — Incorrect Sign Type coded in map</option>
+            <option value="false_positive">No Board in Reality / Temp Construction Coded — False Positive Sign in Map</option>
+            <option value="not_present">Sign Removed Since Older Imagery — Not Present</option>
+            <option value="opposite_direction">Opposite Direction / Adjacent Non-Applicable Carriageway</option>
+            <option value="no_source">Imagery Missing — No Source of Reality available</option>
+            <option value="unreliable_source">Imagery Blurry / Blocked / Outdated — Unreliable Source of Reality</option>
+          </select>
+        </div>
+
+        <!-- Sign_YN & Target Category Output Row -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-mono text-slate-400">Sign_YN</span>
+              <button id="copySignYnBtn" class="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1">
+                <i class="fa-regular fa-copy"></i> Copy
+              </button>
+            </div>
+            <div id="signYnOutput" class="inline-flex items-center px-2.5 py-1 rounded-md text-sm font-bold font-mono bg-slate-800 text-slate-200 border border-slate-700">
+              —
+            </div>
+          </div>
+
+          <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-mono text-slate-400">Target SignType</span>
+              <button id="copySignTypeBtn" class="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1">
+                <i class="fa-regular fa-copy"></i> Copy
+              </button>
+            </div>
+            <div id="signTypeOutput" class="text-sm font-bold font-mono text-slate-200 truncate pt-0.5">
+              —
+            </div>
+          </div>
+        </div>
+
+        <!-- Standardized user_comment Output Box -->
+        <div class="bg-gis-card border border-gis-border rounded-lg p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-mono font-semibold text-slate-300">user_comment</span>
+            <button id="copyCommentBtn" class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-xs">
+              <i class="fa-regular fa-copy"></i>
+              <span>Copy Comment</span>
+            </button>
+          </div>
+          <div id="userCommentOutput" class="bg-gis-bg border border-gis-border rounded-md p-2.5 font-mono text-xs text-emerald-300 break-words min-h-[42px] flex items-center select-all">
+            —
+          </div>
+        </div>
+
+        <!-- Log Entry Button -->
+        <button id="saveToLogBtn" class="w-full py-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2 transition">
+          <i class="fa-solid fa-plus"></i>
+          <span>Add Verification to Session Log</span>
+        </button>
+      </div>
+
+      <!-- Session Verification History Log -->
+      <div class="bg-gis-panel border border-gis-border rounded-xl p-4 shadow-lg flex-1 flex flex-col min-h-[220px]">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <i class="fa-solid fa-clock-rotate-left text-blue-400"></i>Session Verification Log
+          </h2>
+          <button id="clearLogBtn" class="text-[11px] text-slate-400 hover:text-rose-400 transition">
+            Clear All
+          </button>
+        </div>
+
+        <div id="historyList" class="flex-1 overflow-y-auto space-y-2 max-h-[260px] pr-1">
+          <div id="emptyHistoryMsg" class="text-center py-8 text-xs text-slate-500">
+            No signs logged yet in this session.
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // STATE MANAGEMENT & CONSTANTS
+    // =========================================================================
+    const STANDARD_16_SIGNS = [
+      'ADVISORYSPEED',
+      'CITYENTRY',
+      'CITYEXIT',
+      'LANEKEEPING',
+      'NOENTRY',
+      'NOOVERTAKING',
+      'NOOVERTAKINGEND',
+      'SPEEDLIMIT',
+      'SPEEDLIMITEND',
+      'STOP',
+      'YIELD',
+      'HEIGHTRESTRICTION',
+      'WEIGHTRESTRICTION',
+      'WIDTHRESTRICTION',
+      'LENGTHRESTRICTION',
+      'SHARPCURVE'
+    ];
+
+    const CONTEXT_RULES = {
+      matches_in_scope: {
+        sign_yn: 'True',
+        comment: 'True',
+        badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+      },
+      out_of_scope: {
+        sign_yn: 'Other',
+        comment: 'Sign not present within specific 16 signs therefore added value an not present',
+        badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+      },
+      incorrect_shape: {
+        sign_yn: 'False',
+        comment: 'Incorrect Sign Shape',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+      },
+      incorrect_type: {
+        sign_yn: 'False',
+        comment: 'Incorrect Sign Type',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+      },
+      false_positive: {
+        sign_yn: 'False',
+        comment: 'False Positive Sign in Map',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+      },
+      not_present: {
+        sign_yn: 'False',
+        comment: 'Not Present',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+      },
+      opposite_direction: {
+        sign_yn: 'False',
+        comment: 'False Positive Sign in Map',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+      },
+      no_source: {
+        sign_yn: 'Other',
+        comment: 'No Source of Reality available',
+        badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+      },
+      unreliable_source: {
+        sign_yn: 'Other',
+        comment: 'Unreliable Source of Reality',
+        badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+      }
+    };
+
+    let currentImageBase64 = null;
+    let currentImageMimeType = 'image/png';
+    let currentImageDataUrl = null;
+
+    // AI detection state
+    let lastAiResult = null;
+
+    // Zoom & Pan state
+    let scale = 1;
+    let translateX = 0;
+    let translateY = 0;
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    // Session log
+    let verificationLog = [];
+
+    // =========================================================================
+    // DOM ELEMENTS
+    // =========================================================================
+    const fileInput = document.getElementById('fileInput');
+    const nativeCameraInput = document.getElementById('nativeCameraInput');
+    const openCameraBtn = document.getElementById('openCameraBtn');
+    const emptyOpenCameraBtn = document.getElementById('emptyOpenCameraBtn');
+    const cameraModal = document.getElementById('cameraModal');
+    const cameraVideo = document.getElementById('cameraVideo');
+    const cameraDeviceSelect = document.getElementById('cameraDeviceSelect');
+    const snapPhotoBtn = document.getElementById('snapPhotoBtn');
+    const closeCameraBtn = document.getElementById('closeCameraBtn');
+    const cameraCaptureCanvas = document.getElementById('cameraCaptureCanvas');
+
+    const dropZone = document.getElementById('dropZone');
+    const dragOverlay = document.getElementById('dragOverlay');
+    const emptyUploadState = document.getElementById('emptyUploadState');
+    const previewImg = document.getElementById('previewImg');
+    const imageSourceTag = document.getElementById('imageSourceTag');
+
+    const zoomInBtn = document.getElementById('zoomInBtn');
+    const zoomOutBtn = document.getElementById('zoomOutBtn');
+    const resetZoomBtn = document.getElementById('resetZoomBtn');
+    const zoomLevelLabel = document.getElementById('zoomLevelLabel');
+    const clearImgBtn = document.getElementById('clearImgBtn');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const analyzeBtnText = document.getElementById('analyzeBtnText');
+
+    const analysisStatusBadge = document.getElementById('analysisStatusBadge');
+    const scopeStatusPill = document.getElementById('scopeStatusPill');
+    const detectedSignTitle = document.getElementById('detectedSignTitle');
+    const detectedSignReasoning = document.getElementById('detectedSignReasoning');
+    const mapContextSelect = document.getElementById('mapContextSelect');
+
+    const signYnOutput = document.getElementById('signYnOutput');
+    const signTypeOutput = document.getElementById('signTypeOutput');
+    const userCommentOutput = document.getElementById('userCommentOutput');
+
+    const copySignYnBtn = document.getElementById('copySignYnBtn');
+    const copySignTypeBtn = document.getElementById('copySignTypeBtn');
+    const copyCommentBtn = document.getElementById('copyCommentBtn');
+    const saveToLogBtn = document.getElementById('saveToLogBtn');
+
+    const historyList = document.getElementById('historyList');
+    const emptyHistoryMsg = document.getElementById('emptyHistoryMsg');
+    const logCountBadge = document.getElementById('logCountBadge');
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
+    const clearLogBtn = document.getElementById('clearLogBtn');
+
+    const toggleCheatsheetBtn = document.getElementById('toggleCheatsheetBtn');
+    const closeCheatsheetBtn = document.getElementById('closeCheatsheetBtn');
+    const cheatsheetDrawer = document.getElementById('cheatsheetDrawer');
+
+    // =========================================================================
+    // LIVE CAMERA CAPTURE (WEBCAM / PHONE REAR CAMERA)
+    // =========================================================================
+    let activeMediaStream = null;
+
+    function stopCameraStream() {
+      if (activeMediaStream) {
+        activeMediaStream.getTracks().forEach(track => track.stop());
+        activeMediaStream = null;
+      }
+      cameraVideo.srcObject = null;
+      cameraModal.classList.add('hidden');
+    }
+
+    async function populateCameraDevices(selectedDeviceId = '') {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        cameraDeviceSelect.innerHTML = '';
+        if (videoDevices.length === 0) {
+          cameraDeviceSelect.innerHTML = '<option value="">Default Camera</option>';
+          return;
+        }
+        videoDevices.forEach((device, idx) => {
+          const opt = document.createElement('option');
+          opt.value = device.deviceId;
+          opt.textContent = device.label || `Camera ${idx + 1}`;
+          if (selectedDeviceId && device.deviceId === selectedDeviceId) {
+            opt.selected = true;
+          }
+          cameraDeviceSelect.appendChild(opt);
+        });
+      } catch (err) {
+        // Ignore enumeration errors
+      }
+    }
+
+    async function startCameraStream(deviceId = '') {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Live camera not supported in this browser. Opening Phone Cam fallback...', 'info');
+        nativeCameraInput.click();
+        return;
+      }
+
+      stopCameraStream();
+
+      const videoConstraints = deviceId
+        ? {
+            deviceId: { exact: deviceId },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          }
+        : {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          };
+
+      try {
+        activeMediaStream = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false
+        });
+        cameraVideo.srcObject = activeMediaStream;
+        cameraModal.classList.remove('hidden');
+
+        const activeTrack = activeMediaStream.getVideoTracks()[0];
+        const currentDeviceId = activeTrack?.getSettings()?.deviceId || deviceId;
+        await populateCameraDevices(currentDeviceId);
+      } catch (err) {
+        stopCameraStream();
+        showToast('Camera permission blocked or unavailable. Use "Phone Cam" or "Browse".', 'error');
+        nativeCameraInput.click();
+      }
+    }
+
+    function captureFrameFromCamera() {
+      if (!activeMediaStream || !cameraVideo.videoWidth) {
+        showToast('Camera stream is not ready yet.', 'error');
+        return;
+      }
+
+      cameraCaptureCanvas.width = cameraVideo.videoWidth;
+      cameraCaptureCanvas.height = cameraVideo.videoHeight;
+      const ctx = cameraCaptureCanvas.getContext('2d');
+      ctx.drawImage(cameraVideo, 0, 0, cameraCaptureCanvas.width, cameraCaptureCanvas.height);
+
+      const capturedDataUrl = cameraCaptureCanvas.toDataURL('image/jpeg', 0.92);
+      stopCameraStream();
+
+      currentImageDataUrl = capturedDataUrl;
+      currentImageMimeType = 'image/jpeg';
+      currentImageBase64 = capturedDataUrl.split(',')[1];
+
+      previewImg.src = currentImageDataUrl;
+      previewImg.onload = () => {
+        emptyUploadState.classList.add('hidden');
+        previewImg.classList.remove('hidden');
+        clearImgBtn.classList.remove('hidden');
+        analyzeBtn.disabled = false;
+        zoomInBtn.disabled = false;
+        zoomOutBtn.disabled = false;
+        resetZoomBtn.disabled = false;
+
+        imageSourceTag.textContent = 'Camera Capture';
+        imageSourceTag.classList.remove('hidden');
+
+        fitImageToViewport();
+        analyzeSignImage();
+      };
+    }
+
+    openCameraBtn.addEventListener('click', () => startCameraStream());
+    emptyOpenCameraBtn.addEventListener('click', () => startCameraStream());
+    closeCameraBtn.addEventListener('click', stopCameraStream);
+    snapPhotoBtn.addEventListener('click', captureFrameFromCamera);
+
+    cameraDeviceSelect.addEventListener('change', (e) => {
+      startCameraStream(e.target.value);
+    });
+
+    // Spacebar shortcut to snap photo while camera viewfinder is active
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !cameraModal.classList.contains('hidden')) {
+        e.preventDefault();
+        captureFrameFromCamera();
+      } else if (e.code === 'Escape' && !cameraModal.classList.contains('hidden')) {
+        e.preventDefault();
+        stopCameraStream();
+      }
+    });
+
+    // Native mobile camera fallback input
+    nativeCameraInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        loadImageFile(e.target.files[0], 'Phone Camera');
+        nativeCameraInput.value = '';
+      }
+    });
+
+    // =========================================================================
+    // IMAGE LOADING, PASTE, DRAG-DROP & ZOOM/PAN
+    // =========================================================================
+    function loadImageFile(file, sourceLabel = 'Uploaded Image') {
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('Please provide a valid image file.', 'error');
+        return;
+      }
+      stopCameraStream();
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        currentImageDataUrl = e.target.result;
+        currentImageMimeType = file.type || 'image/png';
+        currentImageBase64 = currentImageDataUrl.split(',')[1];
+
+        previewImg.src = currentImageDataUrl;
+        previewImg.onload = () => {
+          emptyUploadState.classList.add('hidden');
+          previewImg.classList.remove('hidden');
+          clearImgBtn.classList.remove('hidden');
+          analyzeBtn.disabled = false;
+          zoomInBtn.disabled = false;
+          zoomOutBtn.disabled = false;
+          resetZoomBtn.disabled = false;
+
+          imageSourceTag.textContent = sourceLabel;
+          imageSourceTag.classList.remove('hidden');
+
+          fitImageToViewport();
+          // Automatically run analysis on paste/upload for rapid QA workflow
+          analyzeSignImage();
+        };
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function fitImageToViewport() {
+      const containerW = dropZone.clientWidth;
+      const containerH = dropZone.clientHeight;
+      const imgW = previewImg.naturalWidth || 800;
+      const imgH = previewImg.naturalHeight || 600;
+      const fitScale = Math.min(containerW / imgW, containerH / imgH, 1);
+      scale = Math.max(0.2, fitScale);
+      translateX = 0;
+      translateY = 0;
+      updateImageTransform();
+    }
+
+    function updateImageTransform() {
+      previewImg.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+      zoomLevelLabel.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function clearCurrentImage() {
+      currentImageBase64 = null;
+      currentImageDataUrl = null;
+      previewImg.src = '';
+      previewImg.classList.add('hidden');
+      emptyUploadState.classList.remove('hidden');
+      clearImgBtn.classList.add('hidden');
+      imageSourceTag.classList.add('hidden');
+      analyzeBtn.disabled = true;
+      zoomInBtn.disabled = true;
+      zoomOutBtn.disabled = true;
+      resetZoomBtn.disabled = true;
+      zoomLevelLabel.textContent = '100%';
+    }
+
+    // File input browse
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        loadImageFile(e.target.files[0], e.target.files[0].name);
+        fileInput.value = '';
+      }
+    });
+
+    // Global Ctrl+V clipboard paste support
+    window.addEventListener('paste', (e) => {
+      const items = (e.clipboardData || e.originalEvent?.clipboardData)?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.indexOf('image') !== -1) {
+          const blob = item.getAsFile();
+          loadImageFile(blob, 'Clipboard Snip');
+          e.preventDefault();
+          break;
+        }
+      }
+    });
+
+    // Drag and drop events
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dragOverlay.classList.remove('hidden');
+    });
+    dropZone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragOverlay.classList.add('hidden');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragOverlay.classList.add('hidden');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        loadImageFile(e.dataTransfer.files[0], e.dataTransfer.files[0].name);
+      }
+    });
+
+    // Zoom & Pan controls
+    zoomInBtn.addEventListener('click', () => {
+      scale = Math.min(scale * 1.25, 6);
+      updateImageTransform();
+    });
+    zoomOutBtn.addEventListener('click', () => {
+      scale = Math.max(scale / 1.25, 0.2);
+      updateImageTransform();
+    });
+    resetZoomBtn.addEventListener('click', fitImageToViewport);
+    clearImgBtn.addEventListener('click', clearCurrentImage);
+
+    dropZone.addEventListener('wheel', (e) => {
+      if (!currentImageDataUrl) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 1.15 : 0.87;
+      scale = Math.min(Math.max(scale * delta, 0.2), 6);
+      updateImageTransform();
+    }, { passive: false });
+
+    previewImg.addEventListener('mousedown', (e) => {
+      if (!currentImageDataUrl) return;
+      isDragging = true;
+      startX = e.clientX - translateX;
+      startY = e.clientY - translateY;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      translateX = e.clientX - startX;
+      translateY = e.clientY - startY;
+      updateImageTransform();
+    });
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    // =========================================================================
+    // GEMINI API SIGN ANALYZER (WITH EXPONENTIAL BACKOFF)
+    // =========================================================================
+    async function fetchWithBackoff(url, options, maxRetries = 4) {
+      let delay = 1000;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          const response = await fetch(url, options);
+          if (!response.ok) {
+            if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+              await new Promise(res => setTimeout(res, delay));
+              delay *= 2;
+              continue;
+            }
+            throw new Error(`API returned HTTP ${response.status}`);
+          }
+          return await response.json();
+        } catch (err) {
+          if (attempt === maxRetries) throw err;
+          await new Promise(res => setTimeout(res, delay));
+          delay *= 2;
+        }
+      }
+    }
+
+    async function analyzeSignImage() {
+      if (!currentImageBase64) return;
+
+      // Update UI to loading state
+      analyzeBtn.disabled = true;
+      analyzeBtnText.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Analyzing Pole...';
+      analysisStatusBadge.textContent = 'Analyzing...';
+      analysisStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/40';
+      mapContextSelect.value = 'auto';
+
+      const systemPrompt = `You are an expert HD Map Traffic Sign QA Analyst verifying dashcam (HERE True) and Google Street View imagery against a strict 16-category permanent traffic sign specification (common in Norway/Europe).
+
+STRICT SCOPE RULES:
+1. IN-SCOPE 16 TARGET CATEGORIES (ONLY these are valid permanent target signs):
+   - YIELD (inverted red-bordered triangle)
+   - STOP (octagonal red STOP sign)
+   - NOENTRY (red circle with white horizontal bar)
+   - SPEEDLIMIT (circular speed limit sign)
+   - SPEEDLIMITEND (end of speed limit / end of all restrictions)
+   - ADVISORYSPEED (rectangular blue/white advisory speed sign)
+   - CITYENTRY (built-up area / town entry sign with town silhouette/name imposing urban speed rules — NOT county/municipality border signs like "fylke" or "kommune")
+   - CITYEXIT (end of built-up area sign with red diagonal slash)
+   - NOOVERTAKING (red-bordered circle with two cars)
+   - NOOVERTAKINGEND (grey/white circle with diagonal slash over cars)
+   - LANEKEEPING (mandatory keep right/left blue arrow circle or lane keep regulatory sign)
+   - HEIGHTRESTRICTION (circular red-bordered sign with top/bottom height clearance arrows)
+   - WEIGHTRESTRICTION (circular red-bordered weight limit sign)
+   - WIDTHRESTRICTION (circular red-bordered width limit sign)
+   - LENGTHRESTRICTION (circular red-bordered length limit sign)
+   - SHARPCURVE (warning triangle or chevron indicating sharp curve/bend)
+
+2. STRICTLY OUT-OF-SCOPE SIGNS (MUST be classified as out-of-scope -> Sign_YN: "Other"):
+   - Parking signs ("P"), No Stopping (red X on blue circle), No Parking
+   - Pedestrian Crossing signs (blue square with pedestrian on crosswalk, or warning triangle for pedestrians)
+   - Directional / Destination / Exit guide signs (blue/yellow/white boards with place names, arrows, distances)
+   - Service / Rest Area / Amenity boards (fuel, WC, picnic, Kjettingplass, tourist info)
+   - Priority Road (yellow diamond with white border) and End of Priority Road
+   - Route Number markers (green/white route shields like E6, E18, 7, 52)
+   - Roundabout sign (blue circle with white arrows) when standing ALONE without YIELD
+   - Animal / Livestock / Wildlife warning triangles (e.g., cow, moose, deer)
+   - Administrative boundary signs (county/municipality borders like "Buskerud fylke", "Lier kommune")
+   - Temporary roadwork / construction signs (yellow/orange temporary boards like "OBS! Nytt kjøremønster", cones, portable blocks)
+   - Prohibitions not in the 16 list (e.g., No Pedestrians/Cyclists, No Motor Vehicles)
+
+3. MERGE SIGNS PRECEDENCE RULE:
+   - Inspect ALL boards mounted on the same pole facing the same direction.
+   - If at least ONE sign on the pole belongs to the 16 in-scope categories (for example: YIELD mounted above a blue Roundabout sign, or NOENTRY mounted above a No Pedestrians/Cyclists sign), the assembly INHERITS that in-scope category! Set isInScope = true, targetCategory = that in-scope category, signYn = "True", and userComment = "True".
+   - STRICT OUTPUT RULE: Whenever isInScope is true (any sign within the 16 categories, standalone or merged), signYn MUST be "True" and userComment MUST strictly be the exact string "True" (never write extra descriptive sentences in userComment).
+   - If NONE of the signs on the pole belong to the 16 categories, set isInScope = false, targetCategory = "NONE", signYn = "Other", and userComment = "Sign not present within specific 16 signs therefore added value an not present".
+
+4. UNRELIABLE / BLURRY / NO SIGN VISIBLE:
+   - If the sign in the image is too blurry, obstructed, glare-washed, or unreadable to verify, set isInScope = false, signYn = "Other", and userComment = "Unreliable Source of Reality".
+   - If no traffic sign exists in the frame, set isInScope = false, signYn = "False", and userComment = "False Positive Sign in Map".
+
+Analyze the uploaded image carefully and return structured JSON.`;
+
+      const payload = {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: 'Inspect the highlighted/target traffic sign assembly in this dashcam or Street View screenshot and classify it according to the 16-sign HD Map QA rules.' },
+              {
+                inlineData: {
+                  mimeType: currentImageMimeType,
+                  data: currentImageBase64
+                }
+              }
+            ]
+          }
+        ],
+        systemInstruction: {
+          parts: [{ text: systemPrompt }]
+        },
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              detectedSignsOnPole: {
+                type: 'ARRAY',
+                items: { type: 'STRING' },
+                description: 'List of all individual signs visible on the target pole from top to bottom.'
+              },
+              isMergedAssembly: {
+                type: 'BOOLEAN',
+                description: 'True if multiple signs share the same pole facing the same direction.'
+              },
+              isInScope: {
+                type: 'BOOLEAN',
+                description: 'True if at least one sign on the pole belongs to the 16 standard target categories.'
+              },
+              targetCategory: {
+                type: 'STRING',
+                description: 'The matched category from the 16 standard SignTypes (e.g. YIELD, NOENTRY, SPEEDLIMIT), or NONE if out-of-scope.'
+              },
+              signYn: {
+                type: 'STRING',
+                enum: ['True', 'False', 'Other'],
+                description: 'Recommended Sign_YN value. Must be "True" whenever isInScope is true.'
+              },
+              userComment: {
+                type: 'STRING',
+                description: 'Exact standardized user_comment string. Must strictly be "True" whenever isInScope is true; otherwise "Sign not present within specific 16 signs therefore added value an not present" for out-of-scope signs.'
+              },
+              orientationNote: {
+                type: 'STRING',
+                description: 'Brief note on sign orientation/lane applicability (e.g., whether it faces oncoming traffic or main carriageway).'
+              },
+              reasoning: {
+                type: 'STRING',
+                description: 'Concise 1-2 sentence explanation of why this classification was chosen.'
+              }
+            },
+            required: [
+              'detectedSignsOnPole',
+              'isMergedAssembly',
+              'isInScope',
+              'targetCategory',
+              'signYn',
+              'userComment',
+              'orientationNote',
+              'reasoning'
+            ]
+          }
+        }
+      };
+
+      const apiKey = '';
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      try {
+        const result = await fetchWithBackoff(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawText) throw new Error('Empty response from Gemini API.');
+
+        const parsed = JSON.parse(rawText);
+        lastAiResult = parsed;
+        renderVerificationOutput();
+        showToast('Sign assembly classified successfully', 'success');
+      } catch (err) {
+        analysisStatusBadge.textContent = 'Error';
+        analysisStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        detectedSignTitle.textContent = 'Analysis Failed';
+        detectedSignReasoning.textContent = 'Could not analyze image automatically. Use the Map Point Context selector or Instant Scenario buttons below.';
+        showToast('AI analysis encountered an error. You can still use manual presets.', 'error');
+      } finally {
+        analyzeBtn.disabled = false;
+        analyzeBtnText.innerHTML = '<i class="fa-solid fa-microchip mr-1.5"></i>Re-Analyze Sign';
+      }
+    }
+
+    analyzeBtn.addEventListener('click', analyzeSignImage);
+
+    // =========================================================================
+    // RENDERING OUTPUT & CONTEXT OVERRIDES
+    // =========================================================================
+    function renderVerificationOutput() {
+      const overrideKey = mapContextSelect.value;
+
+      let signYn = '—';
+      let comment = '—';
+      let targetCategory = 'NONE';
+      let badgeStyle = 'bg-slate-800 text-slate-200 border-slate-700';
+
+      if (overrideKey !== 'auto') {
+        const rule = CONTEXT_RULES[overrideKey];
+        signYn = rule.sign_yn;
+        comment = rule.comment;
+        badgeStyle = rule.badgeClass;
+        targetCategory = lastAiResult?.targetCategory || (overrideKey === 'incorrect_shape' ? 'YIELD' : 'NONE');
+
+        analysisStatusBadge.textContent = 'Manual Override';
+        analysisStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/40';
+
+        if (!lastAiResult) {
+          detectedSignTitle.textContent = mapContextSelect.options[mapContextSelect.selectedIndex].text;
+          detectedSignReasoning.textContent = 'Populated using standardized HD Map QA rule preset.';
+          scopeStatusPill.textContent = signYn === 'True' ? 'IN-SCOPE (16)' : (signYn === 'Other' ? 'OUT-OF-SCOPE / N/A' : 'MAP ERROR');
+        }
+      } else if (lastAiResult) {
+        const normalizedCategory = (lastAiResult.targetCategory || '').toUpperCase().trim();
+        const isWithin16Categories = Boolean(
+          lastAiResult.isInScope || STANDARD_16_SIGNS.includes(normalizedCategory)
+        );
+
+        targetCategory = isWithin16Categories
+          ? (STANDARD_16_SIGNS.includes(normalizedCategory) ? normalizedCategory : (lastAiResult.targetCategory || 'IN_SCOPE'))
+          : 'NONE';
+
+        // Enforce strict rule: whenever within the 16 categories, Sign_YN = "True" and user_comment = "True"
+        if (isWithin16Categories) {
+          signYn = 'True';
+          comment = 'True';
+          badgeStyle = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+          scopeStatusPill.textContent = lastAiResult.isMergedAssembly ? 'MERGED → IN-SCOPE' : 'IN-SCOPE (16)';
+          scopeStatusPill.className = 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        } else if (lastAiResult.signYn === 'False' || lastAiResult.userComment === 'False Positive Sign in Map') {
+          signYn = 'False';
+          comment = lastAiResult.userComment || 'False Positive Sign in Map';
+          badgeStyle = 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+          scopeStatusPill.textContent = 'NOT PRESENT / FALSE';
+          scopeStatusPill.className = 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30';
+        } else {
+          signYn = 'Other';
+          comment = lastAiResult.userComment === 'Unreliable Source of Reality'
+            ? 'Unreliable Source of Reality'
+            : 'Sign not present within specific 16 signs therefore added value an not present';
+          badgeStyle = 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+          scopeStatusPill.textContent = 'OUT-OF-SCOPE';
+          scopeStatusPill.className = 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30';
+        }
+
+        analysisStatusBadge.textContent = 'AI Verified';
+        analysisStatusBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+
+        const boardsText = (lastAiResult.detectedSignsOnPole && lastAiResult.detectedSignsOnPole.length > 0)
+          ? lastAiResult.detectedSignsOnPole.join(' + ')
+          : 'Unidentified Sign';
+        detectedSignTitle.textContent = boardsText;
+        detectedSignReasoning.innerHTML = `${lastAiResult.reasoning} ${lastAiResult.orientationNote ? `<span class="block mt-1.5 text-amber-300/90"><i class="fa-solid fa-compass mr-1"></i>${lastAiResult.orientationNote}</span>` : ''}`;
+      }
+
+      signYnOutput.textContent = signYn;
+      signYnOutput.className = `inline-flex items-center px-2.5 py-1 rounded-md text-sm font-bold font-mono border ${badgeStyle}`;
+      signTypeOutput.textContent = targetCategory;
+      userCommentOutput.textContent = comment;
+    }
+
+    mapContextSelect.addEventListener('change', renderVerificationOutput);
+
+    // Quick Scenario Preset buttons
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const presetKey = btn.getAttribute('data-preset');
+        mapContextSelect.value = presetKey;
+        renderVerificationOutput();
+        copyTextToClipboard(userCommentOutput.textContent, 'user_comment');
+      });
+    });
+
+    // Copy buttons
+    copySignYnBtn.addEventListener('click', () => copyTextToClipboard(signYnOutput.textContent, 'Sign_YN'));
+    copySignTypeBtn.addEventListener('click', () => copyTextToClipboard(signTypeOutput.textContent, 'SignType'));
+    copyCommentBtn.addEventListener('click', () => copyTextToClipboard(userCommentOutput.textContent, 'user_comment'));
+
+    // =========================================================================
+    // SESSION HISTORY LOG & CSV EXPORT
+    // =========================================================================
+    function renderHistoryLog() {
+      logCountBadge.textContent = verificationLog.length;
+      if (verificationLog.length === 0) {
+        historyList.innerHTML = `<div class="text-center py-8 text-xs text-slate-500">No signs logged yet in this session.</div>`;
+        return;
+      }
+
+      historyList.innerHTML = verificationLog.map((entry, idx) => {
+        const ynBadge = entry.signYn === 'True'
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+          : entry.signYn === 'Other'
+            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+            : 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+
+        const thumbHtml = entry.thumbnail
+          ? `<img src="${entry.thumbnail}" alt="Thumb" class="w-11 h-11 rounded object-cover border border-gis-border shrink-0" />`
+          : `<div class="w-11 h-11 rounded bg-gis-bg border border-gis-border flex items-center justify-center text-slate-500 shrink-0"><i class="fa-solid fa-road"></i></div>`;
+
+        return `
+          <div class="bg-gis-card border border-gis-border rounded-lg p-2.5 flex items-center gap-2.5 hover:border-slate-600 transition">
+            ${thumbHtml}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1 mb-0.5">
+                <span class="text-xs font-semibold text-white truncate">${entry.title}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.2 rounded border ${ynBadge} shrink-0">${entry.signYn}</span>
+              </div>
+              <div class="text-[11px] font-mono text-slate-400 truncate">${entry.comment}</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">${entry.timestamp} • Type: ${entry.signType}</div>
+            </div>
+            <button onclick="copyLogComment(${idx})" title="Copy user_comment" class="p-2 rounded bg-gis-bg hover:bg-slate-800 border border-gis-border text-blue-400 text-xs shrink-0 transition">
+              <i class="fa-regular fa-copy"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.copyLogComment = function(idx) {
+      if (verificationLog[idx]) {
+        copyTextToClipboard(verificationLog[idx].comment, 'user_comment');
+      }
+    };
+
+    saveToLogBtn.addEventListener('click', () => {
+      const signYn = signYnOutput.textContent;
+      const comment = userCommentOutput.textContent;
+      if (!signYn || signYn === '—' || !comment || comment === '—') {
+        showToast('Classify a sign or select a scenario before logging.', 'error');
+        return;
+      }
+
+      const entry = {
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        title: detectedSignTitle.textContent,
+        signYn: signYn,
+        signType: signTypeOutput.textContent,
+        comment: comment,
+        thumbnail: currentImageDataUrl
+      };
+
+      verificationLog.unshift(entry);
+      renderHistoryLog();
+      showToast('Added entry to session log', 'success');
+    });
+
+    clearLogBtn.addEventListener('click', () => {
+      verificationLog = [];
+      renderHistoryLog();
+      showToast('Session log cleared', 'info');
+    });
+
+    exportCsvBtn.addEventListener('click', () => {
+      if (verificationLog.length === 0) {
+        showToast('No log entries to export yet.', 'error');
+        return;
+      }
+      const headers = ['Timestamp', 'Detected_Assembly', 'Sign_YN', 'Target_SignType', 'user_comment'];
+      const rows = verificationLog.map(item => [
+        `"${item.timestamp}"`,
+        `"${item.title.replace(/"/g, '""')}"`,
+        `"${item.signYn}"`,
+        `"${item.signType}"`,
+        `"${item.comment.replace(/"/g, '""')}"`
+      ].join(','));
+
+      const csvContent = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `hd_map_sign_qa_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast('Exported verification log to CSV', 'success');
+    });
+
+    // Cheat sheet drawer toggle
+    toggleCheatsheetBtn.addEventListener('click', () => {
+      cheatsheetDrawer.classList.toggle('hidden');
+    });
+    closeCheatsheetBtn.addEventListener('click', () => {
+      cheatsheetDrawer.classList.add('hidden');
+    });
+  </script>
+</body>
+</html>
